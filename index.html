@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>Не пускаем на катамаран</title>
+    <style>
+        body { margin: 0; background-color: #212121; color: #fff; font-family: sans-serif; }
+        #wrapper { display: flex; flex-direction: column; align-items: center; }
+        #header { display: flex; justify-content: space-between; width: 100%; max-width: 600px; padding: 10px; }
+        #header div { flex: 1; text-align: center; }
+        #game-canvas { width: 100%; height: auto; display: block; max-width: 600px; }
+        #message { margin: 10px; }
+        #controls { display: flex; }
+        #controls button { margin: 5px; padding: 10px; }
+    </style>
+</head>
+<body>
+    <div id="wrapper">
+        <div id="header">
+            <div>Не пускаем на катамаран</div>
+            <div>Отказы: <span id="score">0</span></div>
+            <div>Рекорд: <span id="best">0</span></div>
+        </div>
+        <canvas id="game-canvas"></canvas>
+        <div id="message">Тапни, чтобы попробовать пройти</div>
+        <div id="controls">
+            <button id="retry">Ещё попытка</button>
+            <button id="continue">Продолжить за рекламу / Stars</button>
+        </div>
+    </div>
+    <script>
+        const memePassport = {
+            title: "Не пускаем на катамаран",
+            core_joke: "Персонажа везде не пускают / ему отказывают",
+            emotion: "обида, недоумение, кринж",
+            environment: "катамаран, море, отдых",
+            ui_text: {
+                tap_to_start: "Тапни, чтобы попробовать пройти",
+                game_over: "Тебя снова не пустили!",
+                score_label: "Отказы",
+                best_label: "Рекорд"
+            }
+        };
+        
+        const gameTemplate = {
+            engine: "flappy_v1",
+            difficulty: "normal",
+            speed: 4.0,
+            gravity: 0.35,
+            gapSize: 240
+        };
+
+        const assets = {
+            bg: "https://.../bg.png",
+            ground: "https://.../ground.png",
+            bird: "https://.../bird.png",
+            pipeTop: "https://.../pipe-top.png",
+            pipeBottom: "https://.../pipe-bottom.png",
+            logo: "https://.../logo.png"
+        };
+
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const stateEnum = { LOADING: 0, READY: 1, RUNNING: 2, GAME_OVER: 3 };
+        let state = stateEnum.LOADING;
+        let bird, pipes, score, bestScore;
+        let images = {};
+        
+        function loadImages(callback) {
+            const keys = Object.keys(assets);
+            let loadedImagesCount = 0;
+            keys.forEach(key => {
+                images[key] = new Image();
+                images[key].src = assets[key];
+                images[key].onload = () => {
+                    loadedImagesCount++;
+                    if (loadedImagesCount === keys.length) {
+                        callback();
+                    }
+                };
+            });
+        }
+        
+        function init() {
+            bird = { x: canvas.width / 4, y: canvas.height / 2, vy: 0, radius: 20 };
+            pipes = [];
+            score = 0;
+            if (localStorage.getItem('membird_best_score')) {
+                bestScore = parseInt(localStorage.getItem('membird_best_score'), 10);
+            } else {
+                bestScore = 0;
+            }
+            document.getElementById('score').textContent = score;
+            document.getElementById('best').textContent = bestScore;
+            state = stateEnum.READY;
+            draw();
+        }
+        
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw background
+            ctx.drawImage(images.bg, 0, 0, canvas.width, canvas.height);
+            
+            // Draw pipes
+            pipes.forEach(pipe => {
+                ctx.drawImage(images.pipeTop, pipe.x, pipe.topY);
+                ctx.drawImage(images.pipeBottom, pipe.x, pipe.bottomY);
+            });
+            
+            // Draw ground
+            ctx.drawImage(images.ground, 0, canvas.height - 80, canvas.width, 80);
+            
+            // Draw bird
+            ctx.drawImage(images.bird, bird.x - 20, bird.y - 20, 40, 40);
+            
+            // Draw state dependent text
+            if (state === stateEnum.READY) {
+                ctx.fillStyle = "#fff";
+                ctx.textAlign = "center";
+                ctx.font = "24px sans-serif";
+                ctx.fillText(memePassport.ui_text.tap_to_start, canvas.width / 2, canvas.height / 2);
+            } else if (state === stateEnum.GAME_OVER) {
+                ctx.fillStyle = "#fff";
+                ctx.textAlign = "center";
+                ctx.font = "24px sans-serif";
+                ctx.fillText(memePassport.ui_text.game_over, canvas.width / 2, canvas.height / 2);
+            }
+        }
+        
+        function startGame() {
+            state = stateEnum.RUNNING;
+            bird.y = canvas.height / 2;
+            bird.vy = 0;
+            pipes = [];
+            score = 0;
+            gameLoop();
+        }
+
+        function gameOver() {
+            state = stateEnum.GAME_OVER;
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('membird_best_score', bestScore);
+                document.getElementById('best').textContent = bestScore;
+            }
+            draw();
+        }
+        
+        function gameLoop() {
+            if (state !== stateEnum.RUNNING) return;
+            
+            bird.vy += gameTemplate.gravity;
+            bird.y += bird.vy;
+            
+            if (bird.y >= canvas.height - 80 || bird.y <= 0) {
+                gameOver();
+                return;
+            }
+            
+            pipes = pipes.map(pipe => ({ 
+                x: pipe.x - gameTemplate.speed, 
+                topY: pipe.topY, 
+                bottomY: pipe.bottomY 
+            })).filter(pipe => pipe.x + images.pipeTop.width > 0);
+            
+            if (pipes.length === 0 || pipes[pipes.length - 1].x < canvas.width / 2) {
+                const topY = Math.floor(Math.random() * (canvas.height / 2));
+                pipes.push({
+                    x: canvas.width,
+                    topY: topY - images.pipeTop.height,
+                    bottomY: topY + gameTemplate.gapSize
+                });
+            }
+            
+            pipes.forEach(pipe => {
+                if (bird.x + bird.radius > pipe.x && bird.x - bird.radius < pipe.x + images.pipeTop.width) {
+                    if (bird.y - bird.radius < pipe.topY + images.pipeTop.height || bird.y + bird.radius > pipe.bottomY) {
+                        gameOver();
+                        return;
+                    }
+                }
+                
+                if (pipe.x + images.pipeTop.width === bird.x) {
+                    score++;
+                    document.getElementById('score').textContent = score;
+                }
+            });
+            
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        canvas.addEventListener('pointerdown', function() {
+            if (state === stateEnum.READY) {
+                startGame();
+            } else if (state === stateEnum.RUNNING) {
+                bird.vy = -7.5;
+            }
+        });
+
+        window.addEventListener('keydown', function(e) {
+            if ((state === stateEnum.READY || state === stateEnum.RUNNING) && e.code === 'Space') {
+                if (state === stateEnum.READY) {
+                    startGame();
+                } else if (state === stateEnum.RUNNING) {
+                    bird.vy = -7.5;
+                }
+            }
+        });
+
+        document.getElementById('retry').addEventListener('click', function() {
+            init();
+        });
+
+        document.getElementById('continue').addEventListener('click', function() {
+            alert('Здесь будет продолжение за рекламу / Stars');
+        });
+
+        window.addEventListener('load', function() {
+            canvas.width = document.getElementById('wrapper').clientWidth;
+            canvas.height = document.getElementById('wrapper').clientHeight - document.getElementById('header').offsetHeight - 100;
+            loadImages(init);
+        });
+    </script>
+</body>
+</html>
